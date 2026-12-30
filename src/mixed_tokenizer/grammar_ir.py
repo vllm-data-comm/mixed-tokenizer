@@ -2,8 +2,9 @@
 
 This module never parses a schema and never creates a token classification
 cache. It relabels byte edges while retaining the original state/rule identity,
-token order, trie intervals and native lookahead query outcomes. The transport
-is deliberately version-bound: unknown fields are not silently interpreted.
+token order, trie intervals, and either native lookahead query outcomes or
+compact FSMs for deferred observer reconstruction. The transport is deliberately
+version-bound: unknown fields are not silently interpreted.
 """
 
 from __future__ import annotations
@@ -770,6 +771,11 @@ def translate_compilation_plan(
         # Preserve the preparation order, just as for ascii_bytes. This also
         # lets import validation bind the first 128 entries to mapped ASCII.
         result["utf8_start_bytes"] = [permutation.table[byte] for byte in starts]
+    for source in result.get("lookahead_fsms", []):
+        fsm = source["fsm"]
+        translated = _translate_fsm(fsm[0], permutation, _consume=_consume)
+        fsm[0] = translated
+        fsm[4] = translated["edge_num"]
     for observer in result["observers"]:
         for node in observer["nodes"]:
             for edge in node["edges"]:

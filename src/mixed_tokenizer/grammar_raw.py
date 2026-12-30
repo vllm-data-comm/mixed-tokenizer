@@ -12,6 +12,7 @@ import re
 from array import array
 
 from .codec import canonical_json
+from .grammar_ir import _translate_fsm
 
 _REQUIRED_FIELDS = frozenset(
     {
@@ -24,7 +25,15 @@ _REQUIRED_FIELDS = frozenset(
         "observers",
     }
 )
-_OPTIONAL_FIELDS = frozenset({"rule_calls", "stack_observers", "utf8_start_bytes"})
+_OPTIONAL_FIELDS = frozenset(
+    {
+        "rule_calls",
+        "stack_observers",
+        "utf8_start_bytes",
+        "observer_node_limit",
+        "lookahead_fsms",
+    }
+)
 _ALLOWED_FIELDS = _REQUIRED_FIELDS | _OPTIONAL_FIELDS
 _FLAT_VECTOR_FIELDS = frozenset({"sorted_token_ids", "trie_subtree_nodes_range"})
 _EXPECTED_UTF8_STARTS = list(range(128)) + list(range(192, 256))
@@ -253,6 +262,11 @@ def translate_compilation_plan_raw(raw: str, permutation) -> str:
         if starts != _EXPECTED_UTF8_STARTS:
             raise ValueError("original character-start predicate differs from native UTF-8")
         values["utf8_start_bytes"] = [table[value] for value in starts]
+    for source in values.get("lookahead_fsms", []):
+        fsm = source["fsm"]
+        translated = _translate_fsm(fsm[0], permutation)
+        fsm[0] = translated
+        fsm[4] = translated["edge_num"]
     for observer in values["observers"]:
         for node in observer["nodes"]:
             for edge in node["edges"]:

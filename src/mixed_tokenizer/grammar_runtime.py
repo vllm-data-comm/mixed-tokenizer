@@ -734,6 +734,27 @@ def _validate_plan(
         raise ValueError("candidate interval state coverage mismatch")
 
     expected_lookaheads = {rule[2] for rule in grammar["rules"] if rule[2] != -1}
+    seen_fsm_lookaheads: set[int] = set()
+    for source in _list(
+        plan.get("lookahead_fsms", []), "deferred lookahead FSMs"
+    ):
+        source = require_keys(
+            source, {"lookahead_id", "fsm"}, "deferred lookahead FSM"
+        )
+        lookahead = require_int(
+            source["lookahead_id"],
+            "lookahead FSM expression ID",
+            len(grammar["grammar_expr_indptr"]),
+        )
+        if lookahead not in expected_lookaheads or lookahead in seen_fsm_lookaheads:
+            raise ValueError("unknown or duplicate lookahead FSM")
+        seen_fsm_lookaheads.add(lookahead)
+        if len(_list(source["fsm"], "lookahead FSM")) != 5:
+            raise ValueError("invalid lookahead FSM")
+    if (plan.get("observer_node_limit", 0) or plan.get("lookahead_fsms")) and (
+        seen_fsm_lookaheads != expected_lookaheads
+    ):
+        raise ValueError("lookahead FSM coverage mismatch")
     seen_lookaheads: set[int] = set()
     total_nodes = 0
     for observer in _list(plan["observers"], "lookahead observers"):
@@ -783,7 +804,7 @@ def _validate_plan(
                         raise ValueError("observer node has multiple parents")
         if any(count != 1 for count in parents[1:]):
             raise ValueError("unreachable observer node")
-    if seen_lookaheads != expected_lookaheads:
+    if not plan.get("observer_node_limit", 0) and seen_lookaheads != expected_lookaheads:
         raise ValueError("lookahead observer coverage mismatch")
     return plan
 
@@ -798,16 +819,33 @@ def _validate_plan_fields(
     bytes reproduces the demonstrated return/fixeda budget violation. This is
     an artifact migration check, not a new proof-scope gate.
     """
-    optional = {"utf8_start_bytes", "rule_calls", "stack_observers"}
+    optional = {
+        "utf8_start_bytes",
+        "rule_calls",
+        "stack_observers",
+        "observer_node_limit",
+        "lookahead_fsms",
+    }
     if (
         not isinstance(plan, dict)
         or not _PLAN_KEYS <= plan.keys()
         or plan.keys() - (_PLAN_KEYS | optional)
     ):
         raise ValueError("unexpected fields in byte compilation plan")
-    for field in (_PLAN_KEYS | optional) - {"format", "vocab_size"}:
+    for field in (_PLAN_KEYS | optional) - {
+        "format",
+        "vocab_size",
+        "observer_node_limit",
+    }:
         if field in plan:
             _list(plan[field], f"plan {field}")
+    require_int(
+        plan.get("observer_node_limit", 0),
+        "deferred observer node budget",
+        _MAX_OBSERVER_NODES + 1,
+    )
+    if plan.get("observer_node_limit", 0) > 0 and plan["observers"]:
+        raise ValueError("deferred observer plan must not contain observers")
     has_budget = any(rule[5] != -1 for rule in grammar["rules"])
     if "utf8_start_bytes" not in plan:
         if has_budget:

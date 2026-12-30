@@ -251,7 +251,6 @@ def tools_spec(
     if parallel_tool_calls is False:
         tag = limit_to_single_tool_call(tag)
     source = tag.model_dump(mode="json", by_alias=True, exclude_none=True)
-    named = not isinstance(parsed_choice, str) and parsed_choice is not None
     if parsed_choice == "required" and source["format"].get("type") == "triggered_tags":
         # OpenAI required means that a call is mandatory. Remove the optional
         # free-text prefix so a random tiny model cannot fill the token budget
@@ -273,26 +272,6 @@ def tools_spec(
                 "at_least_one": True,
                 "stop_after_first": False,
             }
-    if parsed_choice == "required" or named:
-        # Forced required/named tags otherwise enter the known F14 CR-CR-LF language.
-        # Cap only consecutive JSON whitespace; names and argument schemas stay
-        # exactly those supplied by the trusted caller.
-        def cap_whitespace(node):
-            if isinstance(node, dict):
-                if node.get("type") == "json_schema":
-                    # Qwen XML's two-byte optional whitespace still admits the
-                    # F14 CR-CR-LF language on the native XGrammar frontend.
-                    # Keep other reviewed native model families unchanged.
-                    node["max_whitespace_cnt"] = (
-                        1 if model == "qwen_3_coder" else 2
-                    )
-                for value in node.values():
-                    cap_whitespace(value)
-            elif isinstance(node, list):
-                for value in node:
-                    cap_whitespace(value)
-
-        cap_whitespace(source)
     return GrammarSpec("structural_tag", source)
 
 

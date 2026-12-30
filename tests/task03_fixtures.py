@@ -33,8 +33,8 @@ CATALOG_PATH = (
 )
 CATALOG_SHA256 = "d04d19a6c77e1d0d0dc1d6d4ea55a4a0fd65ec9fd486dec73a46342b4cda1efb"
 GRAMMAR_IDS = tuple(f"F{index:02}" for index in range(1, 16))
-POSITIVE_IDS = tuple(name for name in GRAMMAR_IDS if name not in {"F13", "F14"})
-DIAGNOSTIC_IDS = ("F13", "F14")
+POSITIVE_IDS = tuple(name for name in GRAMMAR_IDS if name != "F13")
+DIAGNOSTIC_IDS = ("F13",)
 PROFILE_IDS = tuple(f"P{index}" for index in range(11))
 CYCLE_COUNTS = (0, 1, 2, 31, 32, 127, 128, 129, 257, 4096)
 VOCAB_SIZE = 248320
@@ -246,9 +246,9 @@ def _has_nonfinite_number(value: Any) -> bool:
 def semantic_oracle(fixture_id: str, original_bytes: bytes) -> SemanticObservation:
     """Check original bytes independently of native/candidate compiler outputs.
 
-    F13/F14 are checked against their intended language even when the fixed
-    native mask is wrong. Callers must report those conflicts separately; A=B
-    is never sufficient for semantic success. JSON uses Draft202012Validator
+    F13 is checked against its intended language even when the fixed native
+    mask is wrong. Callers must report that conflict separately; A=B is never
+    sufficient for semantic success. JSON uses Draft202012Validator
     on the exact source schema, allowing equivalent JSON escaping/order that
     the narrower native byte grammar may or may not implement.
     """

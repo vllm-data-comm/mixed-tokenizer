@@ -321,7 +321,7 @@ class ThreadingEquivalenceTests(unittest.TestCase):
                     )
         self.report["completed_tests"].append("64_generated_general_fsm_both_profiles")
 
-    def test_known_native_defects_remain_diagnostic_at_every_thread_count(self):
+    def test_native_defect_and_fixed_trie_at_every_thread_count(self):
         import torch
 
         from mixed_tokenizer.grammar_build import validate_source_schema
@@ -337,9 +337,11 @@ class ThreadingEquivalenceTests(unittest.TestCase):
                 json.dumps(pair.mixed_ti)
             )
             plan = json.dumps(pair.mixed_plan)
-            if fixture in ("F13", "F14"):
+            if fixture == "F13":
                 with self.assertRaisesRegex(ValueError, fixture) as rejected:
                     semantic_gate(pair.original_grammar)
+            elif fixture == "F14":
+                semantic_gate(pair.original_grammar)
             else:
                 with self.assertRaises(ValueError) as rejected:
                     validate_source_schema(
@@ -398,7 +400,7 @@ class ThreadingEquivalenceTests(unittest.TestCase):
                     self.assertEqual(accepted[0], accepted[1])
                     expected = {
                         "F13": (True, False),
-                        "F14": (False, True),
+                        "F14": (True, True),
                         "F15": (True, True),
                     }[fixture]
                     self.assertEqual((allowed, accepted[0]), expected)
@@ -423,14 +425,22 @@ class ThreadingEquivalenceTests(unittest.TestCase):
                         "profile": profile,
                         "threads": threads,
                         "token_checks": results,
-                        "normal_service_admission": "REJECT",
-                        "admission_reason": str(rejected.exception),
+                        "normal_service_admission": (
+                            "ALLOW" if fixture == "F14" else "REJECT"
+                        ),
+                        "admission_reason": (
+                            "" if fixture == "F14" else str(rejected.exception)
+                        ),
                         "compatibility": "PASS",
-                        "semantic_result": "KNOWN_NATIVE_DEFECT_REPRODUCED_NOT_A_SEMANTIC_PASS",
+                        "semantic_result": (
+                            "PASS"
+                            if fixture == "F14"
+                            else "KNOWN_NATIVE_DEFECT_REPRODUCED_NOT_A_SEMANTIC_PASS"
+                        ),
                     }
                 )
         self.report["completed_tests"].append(
-            "F13_F14_F15_native_defects_and_admission_all_threads"
+            "F13_defect_F14_fixed_trie_F15_admission_all_threads"
         )
 
     def adapter(self, profile):

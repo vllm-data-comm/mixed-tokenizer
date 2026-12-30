@@ -28,7 +28,7 @@ from vllm.v1.structured_output.backend_types import StructuredOutputOptions
 from mixed_tokenizer.codec import canonical_json, digest_json
 from mixed_tokenizer.deployment import build_tokenizer_deployment
 from mixed_tokenizer.frontend import TrustedOutputDecoder
-from mixed_tokenizer.grammar_build import build_grammar
+from mixed_tokenizer.lgram_runtime import LGRAM_FORMAT
 from mixed_tokenizer.llguidance_build import build_llguidance_grammar
 from mixed_tokenizer.permutation import BytePermutation
 from mixed_tokenizer.profiles import PROFILES as PROFILE_CONFIG
@@ -227,6 +227,7 @@ class RealTerminalEosTests(unittest.TestCase):
                 work / profile / "lgram",
                 frontend_options={"any_whitespace": True},
                 model_profile=PROFILE_CONFIG[profile],
+                _semantics=LGRAM_FORMAT,
             )
             build_data = built
             prepared = Path(build_data["path"])
@@ -453,16 +454,15 @@ class SplitEosProcessTests(unittest.TestCase):
             / "model-materials"
             / PROFILE_CONFIG["qwen36-27b"].material_dir
         )
-        cls.built = build_grammar(
+        cls.built = build_llguidance_grammar(
             source,
             artifact,
             mapping,
-            root / "service/tokenizer/grammar_profile.json",
             "json_schema",
             {"type": "number", "multipleOf": 0.3, "minimum": 0.3},
             work / "grammars",
-            backend="guidance",
             model_profile=PROFILE_CONFIG["qwen36-27b"],
+            _semantics=LGRAM_FORMAT,
         )
         cls.prefix = [24]
 

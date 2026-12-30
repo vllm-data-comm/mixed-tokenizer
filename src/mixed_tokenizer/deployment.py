@@ -25,8 +25,12 @@ from .transport import bytes_to_carrier
 
 LEGACY_DEPLOYMENT_FORMAT = "mixed-vllm-deployment-v1"
 DEPLOYMENT_FORMAT = "mixed-vllm-deployment-v2"
-SUPPORTED_DEPLOYMENT_FORMATS = frozenset({LEGACY_DEPLOYMENT_FORMAT, DEPLOYMENT_FORMAT})
+CANONICALIZER_DEPLOYMENT_FORMAT = "mixed-vllm-deployment-v3"
+SUPPORTED_DEPLOYMENT_FORMATS = frozenset(
+    {LEGACY_DEPLOYMENT_FORMAT, DEPLOYMENT_FORMAT, CANONICALIZER_DEPLOYMENT_FORMAT}
+)
 DEPLOYMENT_FILES = ("mixed_tokenizer.json", "tokenizer.json", "tokenizer_config.json")
+CANONICALIZER_FILE = "mixed_canonicalizer.json"
 QWEN3_REASONING_ROLES = ("think_start", "think_end", "im_start", "im_end")
 
 
@@ -60,6 +64,7 @@ def build_tokenizer_deployment(
     qwen3_reasoning_ids: dict[str, int] | None = None,
     parser_terminal_bindings: dict | None = None,
     legacy_parser_bindings: dict | None = None,
+    canonicalizer: bytes | None = None,
 ) -> Path:
     """Create startup inputs, without copying any original tokenizer or map.
 
@@ -128,11 +133,19 @@ def build_tokenizer_deployment(
             runtime, legacy_parser_bindings
         )
     (output / "tokenizer_config.json").write_bytes(canonical_json(config))
+    files = list(DEPLOYMENT_FILES)
+    format_name = DEPLOYMENT_FORMAT
+    if canonicalizer is not None:
+        if not isinstance(canonicalizer, bytes) or not canonicalizer:
+            raise ValueError("canonicalizer must be nonempty JSON bytes")
+        (output / CANONICALIZER_FILE).write_bytes(canonicalizer)
+        files.append(CANONICALIZER_FILE)
+        format_name = CANONICALIZER_DEPLOYMENT_FORMAT
     manifest = {
-        "format": DEPLOYMENT_FORMAT,
+        "format": format_name,
         "profile_id": runtime.profile_id,
         "artifact_sha256": runtime.artifact_digest,
-        "files_sha256": {name: file_digest(output / name) for name in DEPLOYMENT_FILES},
+        "files_sha256": {name: file_digest(output / name) for name in files},
     }
     (output / "deployment.json").write_bytes(canonical_json(manifest))
     return output
@@ -151,9 +164,10 @@ def load_deployment(directory: Path) -> tuple[dict, dict[str, bytes]]:
         or manifest["format"] not in SUPPORTED_DEPLOYMENT_FORMATS
     ):
         raise ValueError("unsupported deployment format")
-    hashes = require_keys(
-        manifest["files_sha256"], set(DEPLOYMENT_FILES), "file hashes"
-    )
+    files = set(DEPLOYMENT_FILES)
+    if manifest["format"] == CANONICALIZER_DEPLOYMENT_FORMAT:
+        files.add(CANONICALIZER_FILE)
+    hashes = require_keys(manifest["files_sha256"], files, "file hashes")
     blobs = {}
     for name, expected in hashes.items():
         data = read_bounded_bytes(directory / name)

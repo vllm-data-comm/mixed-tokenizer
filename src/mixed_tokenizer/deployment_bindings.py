@@ -213,11 +213,22 @@ def build_superset_tokenizer_deployment(
         native_parser=native_parser,
         chat_template=template,
     )
+    canonicalizer = None
+    if reference.native_tiktoken_model is None:
+        from .canonicalizer import compile_canonicalizer
+
+        native_tokenizer_json = reference.effective_tokenizer_json or read_bounded_bytes(
+            Path(source_dir) / "tokenizer.json"
+        )
+        canonicalizer = compile_canonicalizer(
+            read_bounded_bytes(artifact), native_tokenizer_json, permutation.table
+        )
     build_tokenizer_deployment(
         artifact,
         output,
         parser_terminal_bindings=bindings.parser_terminal_bindings,
         legacy_parser_bindings=bindings.legacy_parser_bindings,
+        canonicalizer=canonicalizer,
     )
     manifest = verify_deployment(output)
     return SupersetDeploymentResult(

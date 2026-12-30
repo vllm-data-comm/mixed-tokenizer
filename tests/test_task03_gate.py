@@ -7,6 +7,7 @@ import json
 import unittest
 
 from mixed_tokenizer.grammar_gate import semantic_gate
+from xgrammar.testing import _get_masked_tokens_from_bitmask
 
 
 class SemanticGateTest(unittest.TestCase):
@@ -47,7 +48,7 @@ class SemanticGateTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "F13"):
                 semantic_gate(self.optimized(source))
 
-    def test_f14_and_structural_variants_are_rejected(self):
+    def test_f14_and_structural_variants_are_allowed_after_trie_fix(self):
         cases = {
             "original": r'root ::= "\r\r\n"',
             "split_literal": r'root ::= "\r" "\r" "\n"',
@@ -65,8 +66,78 @@ class SemanticGateTest(unittest.TestCase):
             "surrounded": r'root ::= "prefix" "\r\r\n" "suffix"',
         }
         for name, source in cases.items():
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "F14"):
+            with self.subTest(name=name):
                 semantic_gate(self.optimized(source))
+
+    def test_default_whitespace_requests_are_allowed(self):
+        object_schema = {
+            "type": "object",
+            "properties": {
+                "city": {"type": "string"},
+                "population_millions": {"type": "number"},
+            },
+            "required": ["city", "population_millions"],
+            "additionalProperties": False,
+        }
+        property_names_schema = {
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z_]+$"},
+            "additionalProperties": {"type": "integer"},
+        }
+        structural_tag = {
+            "type": "structural_tag",
+            "format": {
+                "type": "json_schema",
+                "json_schema": object_schema,
+                "any_order": True,
+            },
+        }
+        grammars = (
+            self.xgr.Grammar.from_json_schema(object_schema),
+            self.xgr.Grammar.from_json_schema(property_names_schema),
+            self.xgr.Grammar.from_structural_tag(structural_tag),
+        )
+        for grammar in grammars:
+            with self.subTest(grammar=grammar):
+                package = json.loads(self.compiler.prepare_byte_grammar(grammar))
+                optimized = json.loads(package["grammar_json"])
+                semantic_gate(optimized)
+                compiled = self.compiler.compile_optimized_byte_grammar(
+                    self.xgr.Grammar.deserialize_json(package["grammar_json"]),
+                    package["plan_json"],
+                )
+                matcher = self.xgr.GrammarMatcher(compiled)
+                bitmask = self.xgr.allocate_token_bitmask(1, 257)
+                matcher.fill_next_token_bitmask(bitmask)
+
+    def test_f14_mask_matches_accept_for_native_and_mixed_matchers(self):
+        from fixtures import swap_table
+        from test_task03_grammar import compile_pair
+
+        from mixed_tokenizer.permutation import BytePermutation
+
+        tokenizer = self.xgr.TokenizerInfo(
+            [b"\r", b"\r\n", b"\r\r\n", b"</s>"], stop_token_ids=[3]
+        )
+        pair = compile_pair(
+            self.xgr.Grammar.from_ebnf(r'root ::= "\r\r\n"'),
+            tokenizer,
+            BytePermutation(swap_table(0x0A, 0x0D)),
+            inspect=False,
+        )
+        for name, compiled in (("native", pair.native), ("mixed", pair.mixed)):
+            with self.subTest(name=name):
+                matcher = self.xgr.GrammarMatcher(
+                    compiled, terminate_without_stop_token=True
+                )
+                bitmask = self.xgr.allocate_token_bitmask(1, tokenizer.vocab_size)
+                matcher.fill_next_token_bitmask(bitmask)
+                self.assertEqual(
+                    _get_masked_tokens_from_bitmask(bitmask, tokenizer.vocab_size),
+                    [1, 3],
+                )
+                self.assertTrue(matcher.accept_token(2))
+                self.assertTrue(matcher.is_terminated())
 
     def test_regular_constraints_without_known_conflicts_are_allowed(self):
         cases = {

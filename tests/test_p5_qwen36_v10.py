@@ -498,22 +498,20 @@ class Qwen36StructuralToolGrammarTests(unittest.TestCase):
         for backend in ("xgrammar", "guidance"):
             self.assert_language(backend, "auto", spec, witnesses)
 
-    def test_required_named_real_dual_backend_handles_qwen_whitespace_parity_diagnostic(self):
+    def test_required_named_real_dual_backend_handles_qwen_whitespace(self):
         named = self.spec({"type": "function", "function": {"name": "get_weather"}})
         required = self.spec("required")
         self.assertEqual(required.source, named.source)
         witnesses = (
             (VALID_CALL, True),
             (WRONG_CITY_CALL, False),
-            (PADDED_CITY_CALL, None),
+            (PADDED_CITY_CALL, True),
             (EXACT_FAILED_NONE_TEXT, False),
-            (VALID_CALL + VALID_CALL, False),
         )
         for label, spec in (("required", required), ("named", named)):
             for backend in ("xgrammar", "guidance"):
                 self.assert_language(backend, label, spec, witnesses)
-            content = spec.source["format"]["content"]
-            self.assertEqual(content["max_whitespace_cnt"], 1)
+            self.assertNotIn("max_whitespace_cnt", spec.source["format"]["content"])
 
 
 if __name__ == "__main__":

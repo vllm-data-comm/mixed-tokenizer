@@ -1245,9 +1245,7 @@ def _build_xgrammar_grammar(
         try:
             semantic_gate(original_grammar)
         except ValueError as error:
-            if auto_select and str(error).startswith(
-                ("semantic gate F13:", "semantic gate F14:")
-            ):
+            if auto_select and str(error).startswith("semantic gate F13:"):
                 raise XGrammarCapabilityError("reviewed-semantic-gate") from error
             raise
     if auto_select and not diagnostic_only and not experimental_unproven:

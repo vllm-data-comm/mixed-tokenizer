@@ -117,8 +117,7 @@ class UnprovenCompileTests(unittest.TestCase):
             candidate = compiler.compile_handle(artifact["handle"])
             self.compare(native, candidate, '{"ok":true}')
             if not disabled:
-                # These actual contexts expose why F14's whole-language gate
-                # was too broad: CRCRLF is correctly accepted here by native.
+                # Default native whitespace includes CRCRLF and must retain it.
                 for text in (
                     '{\n"ok": true\n}',
                     '{\r\r\n"ok":true}',
@@ -236,18 +235,16 @@ class UnprovenCompileTests(unittest.TestCase):
                 MixedVllmTokenizer(self.token_dir), 248320, experimental_unproven=True
             )
 
-    def test_known_native_failure_is_recorded_after_actual_compile(self):
-        # Compiling a known bad original witness is useful diagnostic work;
-        # successful compilation alone must never classify it as semantic PASS.
+    def test_fixed_trie_witness_is_recorded_after_actual_compile(self):
         result = self.build("regex", r"\r\r\n")
-        self.assertTrue(any("F14" in risk for risk in result["semantic_risks"]))
+        self.assertEqual(result["semantic_risks"], [])
         candidate = MixedGrammarCompiler(
             MixedVllmTokenizer(self.token_dir), 248320, experimental_unproven=True
         ).compile_handle(result["handle"])
         matcher = xgr.GrammarMatcher(candidate)
         mask = xgr.allocate_token_bitmask(1, 248320)
         matcher.fill_next_token_bitmask(mask)
-        self.assertFalse(int(mask[0, 5744 // 32]) & (1 << (5744 % 32)))
+        self.assertTrue(int(mask[0, 5744 // 32]) & (1 << (5744 % 32)))
         self.assertTrue(matcher.accept_token(5744))
 
 

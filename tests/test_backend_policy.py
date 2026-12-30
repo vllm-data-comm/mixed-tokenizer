@@ -287,7 +287,7 @@ class BackendPolicyTests(unittest.TestCase):
         def build(*args, backend, guidance_semantics, **kwargs):
             if backend == "xgrammar":
                 if not kwargs.get("auto_select"):
-                    raise ValueError("semantic gate F14: whitespace")
+                    raise ValueError("semantic gate F13: whitespace")
                 raise XGrammarCapabilityError("reviewed-semantic-gate")
             return {
                 "backend": "guidance",

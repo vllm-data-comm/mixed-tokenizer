@@ -407,19 +407,21 @@ class LifecycleTests(unittest.TestCase):
             ]
         )
 
-    def test_D06_known_native_defects_and_source_nesting_stay_rejected(self):
+    def test_D06_native_defect_fixed_trie_and_source_nesting(self):
         from task03_fixtures import grammar_fixture
 
         compiler = self.xgr.GrammarCompiler(self.ti, max_threads=1, cache_enabled=False)
-        for fixture in ("F13", "F14"):
-            case = grammar_fixture(fixture)
-            package = json.loads(
-                compiler.prepare_byte_grammar(
-                    source_grammar(case["format"], case["source"])
-                )
-            )
-            with self.assertRaisesRegex(ValueError, fixture):
-                semantic_gate(json.loads(package["grammar_json"]))
+        case = grammar_fixture("F13")
+        package = json.loads(
+            compiler.prepare_byte_grammar(source_grammar(case["format"], case["source"]))
+        )
+        with self.assertRaisesRegex(ValueError, "F13"):
+            semantic_gate(json.loads(package["grammar_json"]))
+        case = grammar_fixture("F14")
+        package = json.loads(
+            compiler.prepare_byte_grammar(source_grammar(case["format"], case["source"]))
+        )
+        semantic_gate(json.loads(package["grammar_json"]))
         with self.assertRaisesRegex(
             XGrammarCapabilityError,
             r"^XGrammar capability incompatibility: pattern-with-length-f15$",
@@ -446,10 +448,10 @@ class LifecycleTests(unittest.TestCase):
                 check_json_nesting(value)
         self.report["semantic_guards"] = [
             "F13",
-            "F14",
             "F15",
             "native JSON nesting inside/boundary/outside",
         ]
+        self.report["fixed_trie_regressions"] = ["F14"]
 
     def test_D07_native_output_processor_32_round_cleanup_and_late_events(self):
         from transformers import AutoTokenizer

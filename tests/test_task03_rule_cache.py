@@ -793,7 +793,7 @@ class RuleCacheEquivalenceTests(unittest.TestCase):
                 )
         self.report["completed_tests"].append("runtime_settings_freeze_and_diagnostics")
 
-    def test_known_native_defects_remain_rejected_with_cache_enabled(self):
+    def test_native_defect_and_fixed_trie_with_cache_enabled(self):
         import torch
 
         from mixed_tokenizer.grammar_build import validate_source_schema
@@ -806,9 +806,11 @@ class RuleCacheEquivalenceTests(unittest.TestCase):
                 profile,
                 mixed_ti=self.mixed_tis[profile],
             )
-            if fixture in ("F13", "F14"):
+            if fixture == "F13":
                 with self.assertRaisesRegex(ValueError, fixture):
                     semantic_gate(pack.original_grammar)
+            elif fixture == "F14":
+                semantic_gate(pack.original_grammar)
             else:
                 with self.assertRaises(ValueError):
                     validate_source_schema(
@@ -853,7 +855,7 @@ class RuleCacheEquivalenceTests(unittest.TestCase):
                         (allowed, accepted[0]),
                         {
                             "F13": (True, False),
-                            "F14": (False, True),
+                            "F14": (True, True),
                             "F15": (True, True),
                         }[fixture],
                     )
@@ -864,8 +866,14 @@ class RuleCacheEquivalenceTests(unittest.TestCase):
                         "fixture": fixture,
                         "profile": profile,
                         "threads": threads,
-                        "normal_admission": "REJECT",
-                        "diagnostic": "REPRODUCES_NATIVE_DEFECT_NOT_SEMANTIC_PASS",
+                        "normal_admission": (
+                            "ALLOW" if fixture == "F14" else "REJECT"
+                        ),
+                        "diagnostic": (
+                            "FIXED"
+                            if fixture == "F14"
+                            else "REPRODUCES_NATIVE_DEFECT_NOT_SEMANTIC_PASS"
+                        ),
                         "cache_stats": cache_stats(compiler),
                     }
                 )

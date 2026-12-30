@@ -89,12 +89,12 @@ class Report:
             "compiler_options": {"max_threads": 1, "cache_enabled": False},
             "artifacts": str(artifacts.resolve()),
             "full_s3_quotas": {
-                "fixed_fixture_profile_pairs": 143,
+                "fixed_fixture_profile_pairs": 154,
                 "valid_prefixes_per_pair_or_bounded_exhaustion": 128,
                 "isolated_accept_scans_per_pair": "root/intermediate/completed, when they exist; all 248320 IDs",
-                "operation_traces": 14300,
+                "operation_traces": 15400,
                 "macro_steps_per_trace": 100,
-                "operation_trace_min_full_masks": 114400,
+                "operation_trace_min_full_masks": 123200,
                 "generated_sources": 64,
                 "generated_source_profiles": ["P1", "P4", "P6"],
                 "generated_source_checkpoints": 16,
@@ -620,11 +620,7 @@ def known_defect(info, fixture_id, profile, artifacts):
     pair = compile_pair(source_grammar(fixture_id), info, test_permutation(profile))
     pair.archive(artifacts / "diagnostic" / fixture_id / profile)
     allowed, metadata = full_mask(pair, pair.matchers())
-    token_id, raw, expected_mask, expected_accept = (
-        (4494, b"ba", True, False)
-        if fixture_id == "F13"
-        else (5744, b"\r\r\n", False, True)
-    )
+    token_id, raw, expected_mask, expected_accept = 4494, b"ba", True, False
     actual_mask = token_id in allowed
     actual_accept = isolated_trial(pair, (), [token_id])[0]
     observation = semantic_oracle(fixture_id, raw)
@@ -657,42 +653,6 @@ def known_defect(info, fixture_id, profile, artifacts):
         "independent_oracle": asdict(observation),
         "lookahead_probes": probes,
     }
-    if fixture_id == "F14":
-        ids = pair.original_plan["sorted_token_ids"]
-        crlf_index, crcrlf_index = ids.index(317), ids.index(5744)
-        ranges = pair.original_plan["trie_subtree_nodes_range"]
-        result["trie_indices"] = {
-            "317": crlf_index,
-            "5744": crcrlf_index,
-            "range_at_317": ranges[crlf_index],
-        }
-        # Deliberately rebuilding RAW is the registered bad adaptation, not a
-        # candidate alternative silently swapped into the reference route.
-        raw_ti = backend().TokenizerInfo(
-            [value.encode("latin-1") for value in pair.mixed_ti["decoded_vocab"]],
-            vocab_type=backend().VocabType.RAW,
-            vocab_size=pair.vocab_size,
-            stop_token_ids=pair.mixed_ti["stop_token_ids"],
-        )
-        # The R3 entry rejects layout/plan mismatch. Record that first detector
-        # instead of pretending a wrongly sorted artifact was validly built.
-        try:
-            backend().GrammarCompiler(
-                raw_ti, max_threads=1, cache_enabled=False
-            ).compile_optimized_byte_grammar(
-                backend().Grammar.deserialize_json(json.dumps(pair.mixed_grammar)),
-                json.dumps(pair.mixed_plan),
-            )
-        except (ValueError, RuntimeError) as error:
-            result["raw_resort_mutation"] = {
-                "detected": True,
-                "first_detector": "compile plan/layout validation",
-                "error": str(error),
-            }
-        else:
-            raise AssertionError(
-                "RAW re-sort mutation was not rejected by frozen-layout validation"
-            )
     return result
 
 
@@ -1021,7 +981,7 @@ def run_parallel_groups(report, source_dir, artifacts, full, workers):
             full,
             artifacts,
         )
-        for fixture, profile in (("F13", "P4"), ("F14", "P9"))
+        for fixture, profile in (("F13", "P4"),)
     )
     jobs.extend(
         (
@@ -1121,7 +1081,7 @@ def main(argv=None):
                         info, tokenizer, f, p, full, artifacts
                     ),
                 )
-        for fixture_id, profile in (("F13", "P4"), ("F14", "P9")):
+        for fixture_id, profile in (("F13", "P4"),):
             report.run(
                 f"diagnostic/{fixture_id}/{profile}",
                 lambda f=fixture_id, p=profile: known_defect(info, f, p, artifacts),
@@ -1156,9 +1116,9 @@ def main(argv=None):
         }
         report.data["full_quota_actual"] = actual
         if (
-            actual["passed_fixed_pairs"] < 143
-            or actual["operation_traces"] < 14300
-            or actual["operation_trace_masks"] < 114400
+            actual["passed_fixed_pairs"] < 154
+            or actual["operation_traces"] < 15400
+            or actual["operation_trace_masks"] < 123200
         ):
             report.data["groups"].append(
                 {

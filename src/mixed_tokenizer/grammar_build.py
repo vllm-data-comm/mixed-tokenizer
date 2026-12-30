@@ -1202,7 +1202,9 @@ def _build_xgrammar_grammar(
     grammar_source = source_grammar(
         kind, source, frontend_options=options, tokenizer_info=original_info
     )
-    prepare_kwargs = {"experimental_unproven": True} if experimental_unproven else {}
+    prepare_kwargs = {"defer_observers": True}
+    if experimental_unproven:
+        prepare_kwargs["experimental_unproven"] = True
     raw_plan_transport = False
     if dumps_dir is None:
         # Small graphs are cheaper through the historical structured API. Raw
@@ -1267,8 +1269,8 @@ def _build_xgrammar_grammar(
                 raise
             raise XGrammarCapabilityError(reason) from error
     # Raw transport owns the ephemeral grammar and never materializes a plan
-    # object. The legacy no-dumps path retains its observer-specific consuming
-    # rule; diagnostic dumps always retain both originals.
+    # object. The legacy no-dumps path retains its consuming rule; diagnostic
+    # dumps always retain both originals.
     consume_prepared = raw_plan_transport or (
         not raw_plan_transport and not original_plan.get("observers", [])
     )

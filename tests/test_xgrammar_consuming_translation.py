@@ -21,8 +21,10 @@ class ConsumingTranslationTests(unittest.TestCase):
         cls.compiler = xgr.GrammarCompiler(cls.info, max_threads=1, cache_enabled=False)
         cls.permutation = BytePermutation(profile_tables()["P4"])
 
-    def assert_consuming_equivalent(self, grammar):
-        prepared = self.compiler.prepare_byte_grammar_value(grammar)
+    def assert_consuming_equivalent(self, grammar, *, defer_observers=False):
+        prepared = self.compiler.prepare_byte_grammar_value(
+            grammar, defer_observers=defer_observers
+        )
         grammar_value = prepared["grammar"]
         plan_value = prepared["plan"]
         grammar_before = copy.deepcopy(grammar_value)
@@ -54,6 +56,15 @@ class ConsumingTranslationTests(unittest.TestCase):
         self.assert_consuming_equivalent(xgr.Grammar.from_ebnf(
             'root ::= expr\nexpr ::= "call(" expr ")" | "ok"'
         ))
+
+    def test_deferred_lookahead_fsm_consuming_translation(self):
+        self.assert_consuming_equivalent(
+            xgr.Grammar.from_json_schema(
+                '{"type":"object","properties":{"city":{"type":"string"}},'
+                '"required":["city"],"additionalProperties":false}'
+            ),
+            defer_observers=True,
+        )
 
     def test_consume_flag_must_be_boolean(self):
         grammar = xgr.Grammar.from_ebnf('root ::= "a"')

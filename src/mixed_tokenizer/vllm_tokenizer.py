@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -171,6 +172,12 @@ class MixedVllmTokenizer(TokenizersBackend):
                 mixed.token_bytes(controls["end_of_utterance_id"])
             )
         self.deployment_directory = directory
+        canonicalizer = blobs.get("mixed_canonicalizer.json")
+        self.mixed_canonicalizer_sha256 = (
+            hashlib.sha256(canonicalizer).hexdigest()
+            if canonicalizer is not None
+            else None
+        )
         self.name_or_path = str(directory)
         if set(self.all_special_ids) != mixed.special_ids:
             raise ValueError("decoder special-token identity changed")

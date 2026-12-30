@@ -33,6 +33,7 @@ from .runtime import MixedTokenizer
 
 LGRAM_PREFIX = "lgram_"
 LGRAM_FORMAT = "llguidance-mixed-prepared-grammar-v1"
+LGRAM_LAZY_FORMAT = "llguidance-mixed-prepared-grammar-v2"
 LGRAM_RELAXED_FORMAT = "llguidance-mixed-relaxed-prepared-grammar-v1"
 DIRECT_TAIL_STATES_ENV = "MIXED_LLG_DIRECT_TAIL_MAX_STATES"
 DIRECT_TAIL_DEPTH_ENV = "MIXED_LLG_DIRECT_TAIL_MAX_DEPTH"
@@ -652,10 +653,10 @@ def build_llguidance_grammar(
     model_profile=None,
     native_options=None,
     _context=None,
-    _semantics=LGRAM_FORMAT,
+    _semantics=LGRAM_LAZY_FORMAT,
 ) -> dict:
     """Compile and publish exactly one prepared LLGuidance deployment artifact."""
-    if _semantics not in {LGRAM_FORMAT, LGRAM_RELAXED_FORMAT}:
+    if _semantics not in {LGRAM_FORMAT, LGRAM_LAZY_FORMAT, LGRAM_RELAXED_FORMAT}:
         raise ValueError("unknown LLGuidance prepared-grammar semantics")
     if _semantics == LGRAM_RELAXED_FORMAT and _context is None:
         raise ValueError("relaxed prototype requires a reusable TrustedBuildContext")
@@ -676,6 +677,8 @@ def build_llguidance_grammar(
         mixed = _context.mixed
         reference = _context.reference
         permutation = _context.permutation
+    if _semantics == LGRAM_LAZY_FORMAT and reference.native_tiktoken_model is not None:
+        _semantics = LGRAM_FORMAT
     qwen_tool_token_ids = None
     if kind == "structural_tag" and '"qwen_xml"' in json.dumps(source):
         added = reference.tokenizer.get("added_tokens", [])
@@ -716,6 +719,10 @@ def build_llguidance_grammar(
             prepared = _context.llguidance().prepare_relaxed_grammar(
                 grammar, limits=prepare_limits
             )
+        elif _semantics == LGRAM_LAZY_FORMAT:
+            prepared = _context.llguidance().prepare_lazy_grammar(
+                grammar, limits=prepare_limits
+            )
         else:
             prepared = _context.llguidance().prepare_grammar(grammar, limits=prepare_limits)
     else:
@@ -732,6 +739,22 @@ def build_llguidance_grammar(
                 reference.native_tiktoken_model,
                 mixed_artifact,
                 permutation.table,
+                limits=prepare_limits,
+            )
+        elif _semantics == LGRAM_LAZY_FORMAT:
+            from llguidance import prepare_scheme3_grammar_lazy
+
+            from .canonicalizer import compile_canonicalizer
+
+            canonicalizer = compile_canonicalizer(
+                mixed_artifact, native_tokenizer_json, permutation.table
+            )
+            prepared = prepare_scheme3_grammar_lazy(
+                grammar,
+                native_tokenizer_json,
+                mixed_artifact,
+                permutation.table,
+                canonicalizer,
                 limits=prepare_limits,
             )
         else:

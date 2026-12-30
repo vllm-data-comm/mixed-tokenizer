@@ -264,6 +264,7 @@ class TrustedBuildContext:
         self._mixed_artifact: bytes | None = None
         self._layout_digest: str | None = None
         self._llguidance_native_metadata = None
+        self._llguidance_canonicalizer: bytes | None = None
 
     def xgrammar(self):
         if self._xgrammar is None:
@@ -273,11 +274,27 @@ class TrustedBuildContext:
             )
         return self._xgrammar
 
+    def llguidance_canonicalizer(self) -> bytes:
+        if self.reference.native_tiktoken_model is not None:
+            raise ValueError("lazy canonicalization is not supported for TikToken")
+        if self._llguidance_canonicalizer is None:
+            from .canonicalizer import compile_canonicalizer
+
+            native_tokenizer_json = self.reference.effective_tokenizer_json or read_bounded_bytes(
+                self.source_dir / "tokenizer.json"
+            )
+            self._llguidance_canonicalizer = compile_canonicalizer(
+                self.mixed_artifact_bytes(),
+                native_tokenizer_json,
+                self.permutation.table,
+            )
+        return self._llguidance_canonicalizer
+
     def llguidance(self):
         """Return the factory-local trusted LLGuidance model binding.
 
         Constraint-specific grammars, maps and result caches never enter this
-        object. Direct one-shot build_grammar calls retain their legacy path.
+        object. One-shot builds compile the same model canonicalizer per call.
         """
         if self._llguidance is None:
             from llguidance import LLScheme3Env
@@ -295,7 +312,10 @@ class TrustedBuildContext:
                 )
             else:
                 self._llguidance = LLScheme3Env.trusted_native(
-                    mixed_artifact, native_tokenizer_json, self.permutation.table
+                    mixed_artifact,
+                    native_tokenizer_json,
+                    self.permutation.table,
+                    canonicalizer=self.llguidance_canonicalizer(),
                 )
         return self._llguidance
 

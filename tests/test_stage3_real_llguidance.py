@@ -12,7 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from llguidance import LLMatcher
 from vllm.config.structured_outputs import StructuredOutputsConfig
 from vllm.exceptions import VLLMValidationError
 from vllm.v1.structured_output.backend_guidance import (
@@ -22,10 +21,12 @@ from vllm.v1.structured_output.backend_guidance import (
 from vllm.v1.structured_output.backend_types import StructuredOutputOptions
 
 from mixed_tokenizer.build import load_trusted_mapping
+from mixed_tokenizer.canonicalizer import compile_canonicalizer
 from mixed_tokenizer.deployment import build_tokenizer_deployment
 from mixed_tokenizer.grammar_build import build_grammar, source_grammar
 from mixed_tokenizer.grammar_runtime import MixedGrammarCompiler, validate_mixed_handle
 from mixed_tokenizer.lgram_runtime import MixedLLGuidanceCompiler
+from mixed_tokenizer.reference import load_reference
 from mixed_tokenizer.runtime import MixedTokenizer
 from mixed_tokenizer.transport import carrier_to_bytes
 from mixed_tokenizer.vllm_tokenizer import MixedVllmTokenizer
@@ -96,11 +97,16 @@ class RealDualBackendTests(unittest.TestCase):
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.work = Path(cls.temporary.name)
         cls.fixtures = {}
+        source = ROOT / "source-qwen38-27b"
+        reference = load_reference(source)
+        native_tokenizer_json = reference.effective_tokenizer_json or (
+            source / "tokenizer.json"
+        ).read_bytes()
         for profile in PROFILES:
-            artifact, mapping, profile_path, deployment = paths(profile)
+            artifact, mapping, profile_path, _ = paths(profile)
             output = cls.work / profile / "grammars"
             result = build_grammar(
-                ROOT / "source-qwen38-27b",
+                source,
                 artifact,
                 mapping,
                 profile_path,
@@ -109,11 +115,23 @@ class RealDualBackendTests(unittest.TestCase):
                 output,
                 backend="auto",
             )
-            if deployment is None:
-                deployment = build_tokenizer_deployment(
-                    artifact, cls.work / profile / "deployment"
-                )
             runtime = MixedTokenizer.from_file(artifact)
+            canonicalizer = None
+            if not runtime.native_tiktoken:
+                permutation = load_trusted_mapping(
+                    mapping,
+                    profile_id=runtime.profile_id,
+                    artifact_digest=runtime.artifact_digest,
+                    permutation_commitment=runtime.permutation_commitment,
+                )
+                canonicalizer = compile_canonicalizer(
+                    artifact.read_bytes(), native_tokenizer_json, permutation.table
+                )
+            deployment = build_tokenizer_deployment(
+                artifact,
+                cls.work / profile / "deployment",
+                canonicalizer=canonicalizer,
+            )
             prepared = Path(result["path"]).read_bytes()
             cls.fixtures[profile] = {
                 "artifact": artifact,
@@ -162,9 +180,7 @@ class RealDualBackendTests(unittest.TestCase):
             independent = compiler.create_matcher(handle)
             self.assertIs(compiler._env, env)
             self.assertIsNot(matcher, independent)
-        oracle = LLMatcher.from_scheme3(
-            fixture["artifact"].read_bytes(), fixture["prepared"]
-        )
+        oracle = env.create_matcher(fixture["prepared"])
         initial = matcher.compute_bitmask()
         self.assertEqual(initial, independent.compute_bitmask())
         self.assertEqual(initial, oracle.compute_bitmask())

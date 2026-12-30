@@ -32,9 +32,11 @@ from .runtime import MixedTokenizer
 
 LGRAM_PREFIX = "lgram_"
 LGRAM_FORMAT = "llguidance-mixed-prepared-grammar-v1"
+LGRAM_LAZY_FORMAT = "llguidance-mixed-prepared-grammar-v2"
 LGRAM_RELAXED_FORMAT = "llguidance-mixed-relaxed-prepared-grammar-v1"
 _PREPARED_KEYS = {"format", "compiler_abi", "binding", "grammar", "guidance", "payload_sha256"}
 _BINDING_KEYS = {"profile_id", "artifact_sha256", "permutation_commitment"}
+_LAZY_BINDING_KEYS = _BINDING_KEYS | {"canonicalizer_sha256"}
 _REGISTRY_ATTRIBUTE = "_mixed_lgram_registry"
 _DEBUG_ENV = "MIXED_GRAMMAR_DEBUG_VALIDATION"
 _SNAPSHOT_LIMIT = 8
@@ -91,7 +93,13 @@ def _handle_path(root: Path, handle: object) -> tuple[Path, str]:
     return path, checksum
 
 
-def _read_prepared(path: Path, checksum: str, mixed: MixedTokenizer) -> tuple[bytes, str]:
+def _read_prepared(
+    path: Path,
+    checksum: str,
+    mixed: MixedTokenizer,
+    *,
+    expected_canonicalizer_sha256: str | None = None,
+) -> tuple[bytes, str]:
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as stream:
         if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
@@ -102,14 +110,23 @@ def _read_prepared(path: Path, checksum: str, mixed: MixedTokenizer) -> tuple[by
     if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), checksum):
         raise ValueError("prepared grammar content digest mismatch")
     document = require_keys(parse_json(raw), _PREPARED_KEYS, "prepared grammar")
-    if document["format"] not in {LGRAM_FORMAT, LGRAM_RELAXED_FORMAT}:
+    if document["format"] not in {
+        LGRAM_FORMAT,
+        LGRAM_LAZY_FORMAT,
+        LGRAM_RELAXED_FORMAT,
+    }:
         raise ValueError("unsupported prepared grammar format")
     if not isinstance(document["compiler_abi"], str) or not document["compiler_abi"]:
         raise ValueError("invalid prepared grammar compiler ABI")
     require_sha256(document["payload_sha256"], "prepared grammar payload digest")
     if not isinstance(document["grammar"], dict):
         raise ValueError("invalid prepared grammar wire")
-    binding = require_keys(document["binding"], _BINDING_KEYS, "prepared binding")
+    binding_keys = (
+        _LAZY_BINDING_KEYS
+        if document["format"] == LGRAM_LAZY_FORMAT
+        else _BINDING_KEYS
+    )
+    binding = require_keys(document["binding"], binding_keys, "prepared binding")
     if binding["profile_id"] != mixed.profile_id:
         raise ValueError("prepared grammar profile identity mismatch")
     artifact_sha256 = require_sha256(
@@ -122,6 +139,28 @@ def _read_prepared(path: Path, checksum: str, mixed: MixedTokenizer) -> tuple[by
     )
     if not hmac.compare_digest(commitment, mixed.permutation_commitment):
         raise ValueError("prepared grammar permutation commitment mismatch")
+    if document["format"] == LGRAM_LAZY_FORMAT:
+        canonicalizer = require_sha256(
+            binding["canonicalizer_sha256"], "prepared canonicalizer binding"
+        )
+        if expected_canonicalizer_sha256 is None or not hmac.compare_digest(
+            canonicalizer, expected_canonicalizer_sha256
+        ):
+            raise ValueError("prepared grammar canonicalizer binding mismatch")
+        guidance = document["guidance"]
+        if not isinstance(guidance, dict):
+            raise ValueError("invalid prepared guidance semantics")
+        if (
+            "forced_state_map" in guidance
+            or guidance.get("collector_visited_states", 0) != 0
+            or guidance.get("collector_clone_pairs", 0) != 0
+        ):
+            raise ValueError("exact v2 grammar cannot contain forced-map collector state")
+    elif (
+        document["format"] == LGRAM_FORMAT
+        and expected_canonicalizer_sha256 is not None
+    ):
+        raise ValueError("lazy deployment rejects legacy exact prepared grammar")
     return raw, document["format"]
 
 
@@ -137,6 +176,9 @@ class _LGramRegistry:
     def __init__(self, tokenizer: Any) -> None:
         self._pid = os.getpid()
         self._mixed = _mixed_tokenizer(tokenizer)
+        self._canonicalizer_sha256 = getattr(
+            tokenizer, "mixed_canonicalizer_sha256", None
+        )
         self._root = _grammar_root()
         root_stat = self._root.stat()
         self._root_identity = (root_stat.st_dev, root_stat.st_ino)
@@ -151,6 +193,11 @@ class _LGramRegistry:
         mixed = _mixed_tokenizer(tokenizer)
         if mixed is not self._mixed:
             raise ValueError("lgram registry is bound to a different tokenizer")
+        if (
+            getattr(tokenizer, "mixed_canonicalizer_sha256", None)
+            != self._canonicalizer_sha256
+        ):
+            raise ValueError("lgram registry canonicalizer binding changed")
         if os.environ.get(_DEBUG_ENV, "0") != self._debug_environment:
             raise ValueError("lgram debug validation setting changed after startup")
         root = _grammar_root()
@@ -172,7 +219,12 @@ class _LGramRegistry:
                     self._snapshots.move_to_end(checksum)
                     return snapshot
         path, _ = _handle_path(self._root, handle)
-        raw, format_name = _read_prepared(path, checksum, self._mixed)
+        raw, format_name = _read_prepared(
+            path,
+            checksum,
+            self._mixed,
+            expected_canonicalizer_sha256=self._canonicalizer_sha256,
+        )
         candidate = _PreparedSnapshot(raw, format_name)
         with self._lock:
             self.assert_binding(tokenizer)
@@ -245,8 +297,11 @@ class MixedLLGuidanceCompiler:
         self._terminal_policy = (
             "canonical" if self._mixed.native_tiktoken else "stock-hf"
         )
+        environment_options = {"terminal_policy": self._terminal_policy}
+        if "mixed_canonicalizer.json" in blobs:
+            environment_options["canonicalizer"] = blobs["mixed_canonicalizer.json"]
         self._env = LLScheme3Env(
-            blobs["mixed_tokenizer.json"], terminal_policy=self._terminal_policy
+            blobs["mixed_tokenizer.json"], **environment_options
         )
         self._templates = OrderedDict()
         self._template_lock = threading.Lock()
@@ -290,7 +345,7 @@ class MixedLLGuidanceCompiler:
         if os.getpid() != self._pid:
             raise RuntimeError("lgram compiler crossed a process boundary")
         snapshot = self._registry.snapshot(self._tokenizer, handle)
-        if snapshot.format != LGRAM_FORMAT:
+        if snapshot.format not in {LGRAM_FORMAT, LGRAM_LAZY_FORMAT}:
             raise ValueError("exact create_matcher rejects relaxed prepared grammar")
         if _debug_enabled():
             # Diagnostic mode deliberately retains full native revalidation.
@@ -321,7 +376,7 @@ class MixedLLGuidanceCompiler:
     def create_deployed_matcher(self, handle: str):
         """Dispatch within LLGuidance using the validated artifact semantics."""
         snapshot = self._registry.snapshot(self._tokenizer, handle)
-        if snapshot.format == LGRAM_FORMAT:
+        if snapshot.format in {LGRAM_FORMAT, LGRAM_LAZY_FORMAT}:
             return self.create_matcher(handle)
         if snapshot.format == LGRAM_RELAXED_FORMAT:
             return self.create_relaxed_matcher(handle)

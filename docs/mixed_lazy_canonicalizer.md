@@ -74,7 +74,8 @@ canonicalizer_sha256(raw) -> str
 当前 llguidance 执行器认证：
 
 - plain HF ByteLevel BPE；
-- Qwen3 NFC + 指定七分支 Split + plain ByteLevel。
+- Qwen3 NFC + 指定七分支 Split + plain ByteLevel；
+- Qwen3.6 对应的 `\p{M}` 组合符 Split 变体，使用同一程序种类和独立严格 pattern 匹配。
 
 未知 normalizer、pre-tokenizer、pattern、behavior 或 BPE 选项在构建时明确失败。代码不会捕获所有异常后静默退回 v1，也不会改用 relaxed、mask-only、greedy 或 suffix-only exact 语义。
 
@@ -177,6 +178,7 @@ runtime template 继续共享不可变模型环境和 prepared factory，matcher
 已执行：
 
 - deployment v3 文件集和摘要、v2 legacy 文件集；
+- toy Qwen3.6 `\p{M}` Split 变体在 identity/reverse permutation 下与 native HF 完整 token IDs 一致；
 - exact v2 canonicalizer 缺失/错误、forced-map 注入和 v3 下 v1 混用拒绝；
 - one-shot 与 reusable context prepared bytes 完全一致；
 - 真实 Qwen3-0.6B deployment v3 canonicalizer 为 `1,863,613 B`；

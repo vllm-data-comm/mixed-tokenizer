@@ -87,6 +87,31 @@ def _write_new(path: Path, value: dict, *, raw: bytes | None = None) -> None:
         os.unlink(temporary)
 
 
+def _publish_profile(path: Path, envelope: dict, *, replace: bool) -> None:
+    if not replace:
+        try:
+            _write_new(path, envelope)
+            return
+        except FileExistsError as error:
+            if load_json(path) == envelope:
+                return
+            raise ValueError(
+                "existing grammar profile has different content; "
+                "rerun with --replace to rebuild it"
+            ) from error
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".grammar-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(canonical_json(envelope))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
 def _publish_mgram(path: Path, envelope: dict | None, *, raw: bytes | None = None) -> None:
     """Idempotently publish one immutable mgram, including concurrent losers.
 
@@ -367,6 +392,7 @@ def build_profile(
     *,
     model_profile=None,
     native_options=None,
+    replace: bool = False,
 ) -> dict:
     """Write the frozen vocabulary layout next to the deployed mixed tokenizer."""
     from .deployment import load_deployment
@@ -390,7 +416,7 @@ def build_profile(
     }
     envelope = {"payload": payload, "sha256": digest_json(payload)}
     path = Path(tokenizer_dir) / "grammar_profile.json"
-    _write_new(path, envelope)
+    _publish_profile(path, envelope, replace=replace)
     return {
         "profile_path": str(path.resolve()),
         "sha256": envelope["sha256"],
@@ -1502,6 +1528,11 @@ def main() -> None:
         sub.add_argument("--trusted-map", type=Path, required=True)
         if name == "profile":
             sub.add_argument("--tokenizer-dir", type=Path, required=True)
+            sub.add_argument(
+                "--replace",
+                action="store_true",
+                help="Atomically replace a different existing grammar profile",
+            )
         else:
             sub.add_argument("--profile", type=Path, required=True)
             sub.add_argument(
@@ -1540,7 +1571,10 @@ def main() -> None:
     common = (args.source_dir, args.artifact, args.trusted_map)
     if args.command == "profile":
         result = build_profile(
-            *common, args.tokenizer_dir, native_options=native_options
+            *common,
+            args.tokenizer_dir,
+            native_options=native_options,
+            replace=args.replace,
         )
     else:
         if args.frontend_options and args.disable_any_whitespace:

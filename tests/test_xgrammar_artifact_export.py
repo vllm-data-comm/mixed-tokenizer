@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from mixed_tokenizer import grammar_build as gb
@@ -57,6 +58,48 @@ class ArtifactExportTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), raw)
             with self.assertRaisesRegex(ValueError, 'different content'):
                 gb._publish_mgram(path, {'payload': {'changed': True}, 'sha256': digest}, raw=raw)
+
+    def test_profile_rebuild_requires_explicit_replace_for_changed_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            tokenizer_dir = Path(temporary)
+            mixed = SimpleNamespace(
+                artifact_digest='artifact',
+                profile_id='profile',
+                model_vocab_size=128,
+            )
+
+            def build(marker, *, replace=False):
+                kwargs = {'replace': True} if replace else {}
+                with (
+                    patch.object(
+                        gb,
+                        '_trusted_context',
+                        return_value=(None, mixed, None, None, {'marker': marker}),
+                    ),
+                    patch.object(gb, 'layout_digest', return_value=marker + '-digest'),
+                    patch(
+                        'mixed_tokenizer.deployment.load_deployment',
+                        return_value=({'artifact_sha256': 'artifact'}, None),
+                    ),
+                ):
+                    return gb.build_profile(
+                        Path('source'),
+                        Path('artifact'),
+                        Path('trusted'),
+                        tokenizer_dir,
+                        **kwargs,
+                    )
+
+            first = build('first')
+            self.assertEqual(build('first'), first)
+            with self.assertRaisesRegex(ValueError, '--replace'):
+                build('second')
+            second = build('second', replace=True)
+            self.assertNotEqual(second['sha256'], first['sha256'])
+            self.assertEqual(
+                load_json(tokenizer_dir / 'grammar_profile.json')['payload']['tokenizer_info'],
+                {'marker': 'second'},
+            )
 
     def test_gzip_diagnostic_flag_is_strict(self):
         with patch.dict(os.environ, {gb._GZIP_DIAGNOSTICS_ENV: '0'}):
